@@ -2,7 +2,8 @@
 """Airplane Remote - desktop client. Talks to the phone through an always-on relay (ntfy.sh)."""
 import json, os, uuid, queue, re, socket, subprocess, sys, threading, time, tkinter as tk
 from urllib.parse import quote
-from urllib.request import Request, urlopen
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen, build_opener, ProxyHandler
 
 BG, CARD, FG, MUTED = "#0f172a", "#1e293b", "#e2e8f0", "#94a3b8"
 ACC, OK, WARN, BAD = "#38bdf8", "#22c55e", "#f59e0b", "#ef4444"
@@ -57,6 +58,9 @@ def candidates():
     return out
 
 
+LAN = build_opener(ProxyHandler({}))   # never send hotspot traffic through a system proxy
+
+
 def public_ip():
     try:
         return urlopen("https://api.ipify.org", timeout=8).read().decode().strip()
@@ -82,9 +86,10 @@ class App(tk.Tk):
         self.waiters = {}
         self.last_id = None
         self.stream_topic = None
+        self.streaming = False
+        self.route = None
         self.build()
         self.protocol("WM_DELETE_WINDOW", self.on_close)
-        threading.Thread(target=self.stream, daemon=True).start()
         threading.Thread(target=self.poll, daemon=True).start()
         threading.Thread(target=self.startup, daemon=True).start()
         self.after(120, self.drain)
@@ -227,7 +232,7 @@ class App(tk.Tk):
             since = self.last_id if (self.last_id and self.stream_topic == topic) else "1m"
             self.stream_topic = topic
             try:
-                with urlopen(f"https://ntfy.sh/{topic}-r/json?since={since}", timeout=20) as r:
+                with urlopen(f"https://ntfy.sh/{topic}-r/json?since={since}", timeout=70) as r:   # ntfy keepalive is ~45s
                     for line in r:
                         if "ar" + self.token.get().strip() != topic:
                             break
@@ -242,12 +247,15 @@ class App(tk.Tk):
                         q = self.waiters.get(rid)
                         if q is not None:
                             q.put(body)
-            except Exception:
-                time.sleep(1)
+            except Exception as e:
+                time.sleep(60 if "429" in str(e) else 5)
 
     def send(self, path):
         """POST a command. Returns (rid, queue); replies for that rid arrive on the queue."""
         topic = "ar" + self.token.get().strip()
+        if not self.streaming:   # listen to the relay only once it is actually needed
+            self.streaming = True
+            threading.Thread(target=self.stream, daemon=True).start()
         t0 = time.time()
         while self.stream_topic != topic and time.time() - t0 < 25:   # key changed: let the stream follow
             time.sleep(0.3)
@@ -264,8 +272,45 @@ class App(tk.Tk):
             raise RuntimeError(f"cannot reach ntfy.sh: {e}")
         return rid, q
 
-    def call(self, path, host=None, timeout=45):
-        """Send a command to the phone through the relay and wait for its reply."""
+    # ---------- direct link over the hotspot (no quota) ----------
+    def direct(self, host, path, timeout):
+        req = Request(f"http://{host}:{self.port.get()}{path}", headers={"X-Token": self.token.get().strip()})
+        try:
+            with LAN.open(req, timeout=timeout) as r:
+                return json.loads(r.read())
+        except HTTPError as e:
+            return {"error": "wrong pairing key" if e.code == 401 else f"phone replied HTTP {e.code}"}
+
+    def find_direct(self):
+        for host in dict.fromkeys([self.host.get()] + candidates() if not self.route else [self.route]):
+            if not host:
+                continue
+            try:
+                r = self.direct(host, "/ping", 2)
+            except Exception:
+                continue
+            if r.get("ok") or r.get("error") == "wrong pairing key":
+                if self.route != host:
+                    self.log(f"direct link: {host}")
+                self.route = host
+                self.host.set(host)
+                return host
+        if self.route:   # cached address stopped answering: search everything again
+            self.route = None
+            return self.find_direct()
+        return None
+
+    def call(self, path, timeout=45, relay=True):
+        """Direct over the hotspot first; the ntfy relay only if the phone cannot be found locally."""
+        host = self.find_direct()
+        if host:
+            try:
+                return self.direct(host, path, timeout)
+            except Exception as e:      # may already have reached the phone: do not resend
+                return {"error": f"direct link dropped: {e}"}
+        if not relay:
+            return {"error": "no direct link"}
+        self.log(f"no direct link, using relay for {path.split('?')[0]}")
         try:
             rid, q = self.send(path)
         except Exception as e:
@@ -294,13 +339,13 @@ class App(tk.Tk):
     def poll(self):
         while True:
             if not self.busy:
-                r = self.call("/state", timeout=20)
+                r = self.call("/state", timeout=10, relay=False)
                 if "error" not in r:
                     self.apply_state(r)
                     self.set_status("connected", OK)
                 else:
-                    self.set_status("no phone", BAD)
-            time.sleep(20)
+                    self.set_status("no direct link", WARN)
+            time.sleep(10)
 
     def apply_state(self, s):
         self.state = s
@@ -371,6 +416,10 @@ class App(tk.Tk):
             old = self.phone_ip()
             self.after(0, lambda: self.prev_lbl.configure(text=f"Before: {old}", fg=MUTED))
             self.log(f"rotating via {mode} (before: {old})")
+            if self.find_direct():
+                if self.rotate_direct(d, mode):
+                    self.measure(old)
+                return
             try:
                 rid, q = self.send(f"/rotate?delay={d}&mode={mode}&hotspot=1")
             except Exception as e:
@@ -406,6 +455,31 @@ class App(tk.Tk):
             self.waiters.pop(rid, None)
             if not reported:
                 self.log("phone did not report back in time (hotspot may still be off - check the phone)")
+            self.measure(old)
+        finally:
+            self.set_busy(False)
+
+    def rotate_direct(self, d, mode):
+        r = self.call(f"/rotate?delay={d}&mode={mode}&hotspot=1", timeout=15, relay=False)
+        if not r.get("started"):
+            self.log(f"rotate failed: {r.get('error') or 'phone is already rotating'}")
+            return False
+        self.log("phone started; waiting for the hotspot to come back")
+        end = time.time() + d + 300
+        time.sleep(d)
+        while time.time() < end:
+            s = self.call("/state", timeout=5, relay=False)
+            if "error" not in s and not s.get("rotating"):
+                for ln in str(s.get("job", "")).splitlines():
+                    if ln.strip():
+                        self.log("phone: " + ln)
+                self.apply_state(s)
+                return True
+            time.sleep(3)
+        self.log("phone did not come back in time - check the hotspot")
+        return False
+
+    def measure(self, old):
             self.log("measuring mobile IP")
             time.sleep(4)
             for _ in range(12):
@@ -421,8 +495,6 @@ class App(tk.Tk):
                     return
                 time.sleep(5)
             self.log("no mobile internet yet after rotation")
-        finally:
-            self.set_busy(False)
 
 
 if __name__ == "__main__":
