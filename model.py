@@ -1,7 +1,7 @@
 """Observable state. Widgets never talk to services; they only react to these signals."""
 import json, logging, os
 from dataclasses import asdict, dataclass
-from PySide6.QtCore import QObject, Signal
+from signals import Signal
 
 CFG = os.path.join(os.path.expanduser("~"), ".airplane_remote.json")
 logging.basicConfig(filename=os.path.join(os.path.expanduser("~"), "airplane_remote.log"),
@@ -15,6 +15,7 @@ class Settings:
     token: str = ""
     delay: str = "6"
     theme: str = "auto"
+    engine: str = ""        # "tk" | "qt" | "" (not chosen yet)
 
     @classmethod
     def load(cls):
@@ -33,20 +34,13 @@ class Settings:
             logging.exception("could not save settings")
 
 
-class AppModel(QObject):
-    logged = Signal(str)
-    status = Signal(str, str)          # text, level: ok|warn|bad|muted
-    ip = Signal(str)
-    before = Signal(str)
-    result = Signal(str, str)
-    radios = Signal(dict, set)         # phone state, keys with a command in flight
-    busy = Signal(bool)
-    paired = Signal(str, str, str)     # host, port, token
-    host_found = Signal(str)
-    needs_pairing = Signal()
-
+class AppModel:
     def __init__(self):
-        super().__init__()
+        self.logged, self.status, self.ip, self.before, self.result = (Signal() for _ in range(5))
+        self.radios, self.busy, self.paired = Signal(), Signal(), Signal()
+        self.host_found, self.needs_pairing = Signal(), Signal()
+        # logged(str)  status(text, level ok|warn|bad|muted)  ip(str)  before(str)  result(text, level)
+        # radios(state dict, pending set)  busy(bool)  paired(host, port, token)  host_found(str)  needs_pairing()
         self.settings = Settings.load()
         self.state, self.pending, self.is_busy = {}, set(), False
 

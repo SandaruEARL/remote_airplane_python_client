@@ -19,7 +19,7 @@ if (-not $py) {
 if (-not $py) { throw "Install Python from python.org, then run this again." }
 
 New-Item -ItemType Directory -Force -Path $dest | Out-Null
-foreach ($i in "main.py","model.py","controller.py","services","views","requirements.txt","airplane-remote.ico") {
+foreach ($i in "main.py","model.py","controller.py","engine.py","signals.py","services","views","views_tk","requirements.txt","airplane-remote.ico") {
     Copy-Item (Join-Path $src $i) $dest -Recurse -Force
 }
 & $py -m venv "$dest\venv"
