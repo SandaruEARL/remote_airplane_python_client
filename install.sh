@@ -1,38 +1,31 @@
 #!/usr/bin/env bash
-# Installs the Airplane Remote launcher (app menu + Desktop icon) for the current user.
-set -e
+set -euo pipefail
 SRC="$(cd "$(dirname "$0")" && pwd)"
 DEST="$HOME/.local/share/airplane-remote"
 APPS="$HOME/.local/share/applications"
-DESK="$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/Desktop")"
+[ "$(id -u)" -ne 0 ] || { echo "Run without sudo; you will be asked when needed."; exit 1; }
 
-command -v python3 >/dev/null || sudo apt install -y python3
-python3 -c "import tkinter" 2>/dev/null || sudo apt install -y python3-tk
-command -v adb >/dev/null || sudo apt install -y adb
+SUDO="$(command -v sudo || command -v doas || true)"
+if   command -v apt-get >/dev/null; then $SUDO apt-get update; $SUDO apt-get install -y python3 python3-venv libxcb-cursor0
+elif command -v dnf     >/dev/null; then $SUDO dnf install -y python3 xcb-util-cursor
+elif command -v pacman  >/dev/null; then $SUDO pacman -S --needed --noconfirm python xcb-util-cursor
+elif command -v zypper  >/dev/null; then $SUDO zypper --non-interactive install python3 libxcb-cursor0
+else echo "Unknown distro: make sure Python 3 with venv and xcb-cursor are installed."
+fi
 
-mkdir -p "$DEST" "$APPS" "$DESK"
-install -m 755 "$SRC/airplane_client.py" "$DEST/airplane_client.py"
-install -m 644 "$SRC/airplane-remote.svg" "$DEST/airplane-remote.svg"
+mkdir -p "$DEST" "$APPS"
+cp -r "$SRC"/{main.py,model.py,controller.py,services,views,requirements.txt,airplane-remote.svg} "$DEST/"
+python3 -m venv "$DEST/venv"
+"$DEST/venv/bin/pip" install -r "$DEST/requirements.txt"
 
 cat > "$APPS/airplane-remote.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
 Name=Airplane Remote
-Comment=Toggle airplane mode on your Android phone
-Exec=python3 $DEST/airplane_client.py
+Exec="$DEST/venv/bin/python" "$DEST/main.py"
 Icon=$DEST/airplane-remote.svg
 Terminal=false
 Categories=Utility;Network;
-StartupNotify=true
 DESKTOP
-chmod +x "$APPS/airplane-remote.desktop"
-
-cp "$APPS/airplane-remote.desktop" "$DESK/airplane-remote.desktop"
-chmod +x "$DESK/airplane-remote.desktop"
-# Mark as trusted (XFCE / GNOME); ignore errors on other desktops
-gio set "$DESK/airplane-remote.desktop" metadata::trusted true 2>/dev/null || true
-gio set "$DESK/airplane-remote.desktop" metadata::xfce-exe-checksum \
-    "$(sha256sum "$DESK/airplane-remote.desktop" | awk '{print $1}')" 2>/dev/null || true
 update-desktop-database "$APPS" 2>/dev/null || true
-
-echo "Done. Find 'Airplane Remote' in the app menu or on the Desktop."
+echo "Done. Find 'Airplane Remote' in the app menu."
