@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Airplane Remote
+Exec=/usr/bin/airplane-remote
+Icon=airplane-remote
+Terminal=false
+Categories=Utility;Network;
