@@ -25,12 +25,25 @@ jobs:
           $entry = if (Test-Path main.py) { "main.py" } else { "airplane_client.py" }
           $icon = @()
           if (Test-Path airplane-remote.ico) { $icon = "--icon", "airplane-remote.ico" }
+
+          # Bundle the Visual C++ runtime so users do not need to install the
+          # redistributable. PySide6 (downloaded at runtime) depends on these DLLs.
+          $sys = "$env:SystemRoot\System32"
+          $vc = @()
+          foreach ($d in "msvcp140.dll","msvcp140_1.dll","msvcp140_2.dll","vcruntime140.dll","vcruntime140_1.dll","concrt140.dll") {
+            if (Test-Path "$sys\$d") { $vc += "--add-binary", "$sys\$d;." }
+            else { Write-Warning "$d not found in System32" }
+          }
+          if (-not (Test-Path "$sys\vcruntime140_1.dll") -or -not (Test-Path "$sys\msvcp140.dll")) {
+            Write-Error "VC++ runtime DLLs missing on the build runner"; exit 1
+          }
+
           $qt = python -c "import engine; print(engine.PYSIDE_VERSION)"
           python -m pip install --quiet --target .qt-probe "PySide6_Essentials==$qt"
           $env:PYTHONPATH = ".qt-probe"
           $hidden = (python packaging/qt_stdlib.py) -split " "
           Remove-Item Env:PYTHONPATH
-          python -m PyInstaller --noconfirm --onefile --windowed --name AirplaneRemote --exclude-module PySide6 --exclude-module shiboken6 @hidden @icon $entry
+          python -m PyInstaller --noconfirm --onefile --windowed --name AirplaneRemote --exclude-module PySide6 --exclude-module shiboken6 @hidden @vc @icon $entry
       - uses: actions/upload-artifact@v7
         with:
           name: windows
