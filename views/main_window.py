@@ -2,6 +2,7 @@ import html, time
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import *
+from engine import restart_with
 from .theme import DARK, LIGHT, QSS
 
 RADIOS = (("airplane", "Airplane mode"), ("wifi", "Wi-Fi"), ("bluetooth", "Bluetooth"),
@@ -147,6 +148,11 @@ class MainWindow(QMainWindow):
                              ("Diagnose", "diagnose"), ("Refresh IP", "refresh_ip")):
             h.addWidget(button(text, lambda a=action: self.action_requested.emit(a),
                                "primary" if action == "pair" else ""))
+        h.addStretch()
+        lay.addLayout(h)
+        h = QHBoxLayout()
+        h.addWidget(label("Interface: PySide6", "muted"))
+        h.addWidget(button("Switch to tkinter", lambda: restart_with(self.m.settings, "tk")))
         h.addStretch()
         lay.addLayout(h)
 

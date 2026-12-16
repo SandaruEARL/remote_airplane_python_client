@@ -1,1 +1,2 @@
-PySide6_Essentials>=6.6
+# No runtime packages: tkinter is part of Python. PySide6 is downloaded on demand
+# (see PYSIDE_VERSION in engine.py). For development: pip install PySide6_Essentials==<that version>

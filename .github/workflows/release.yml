@@ -25,7 +25,12 @@ jobs:
           $entry = if (Test-Path main.py) { "main.py" } else { "airplane_client.py" }
           $icon = @()
           if (Test-Path airplane-remote.ico) { $icon = "--icon", "airplane-remote.ico" }
-          python -m PyInstaller --noconfirm --onefile --windowed --name AirplaneRemote @icon $entry
+          $qt = python -c "import engine; print(engine.PYSIDE_VERSION)"
+          python -m pip install --quiet --target .qt-probe "PySide6_Essentials==$qt"
+          $env:PYTHONPATH = ".qt-probe"
+          $hidden = (python packaging/qt_stdlib.py) -split " "
+          Remove-Item Env:PYTHONPATH
+          python -m PyInstaller --noconfirm --onefile --windowed --name AirplaneRemote --exclude-module PySide6 --exclude-module shiboken6 @hidden @icon $entry
       - uses: actions/upload-artifact@v7
         with:
           name: windows
@@ -72,4 +77,8 @@ jobs:
           extra=""
           [[ "$TAG" == tk-* ]] && extra="--latest=false"
           (cd out && sha256sum * > SHA256SUMS.txt)
-          gh release create "$TAG" out/* --verify-tag --generate-notes $extra
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" out/* --clobber
+          else
+            gh release create "$TAG" out/* --verify-tag --generate-notes $extra
+          fi

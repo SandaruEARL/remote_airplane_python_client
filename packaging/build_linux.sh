@@ -11,13 +11,29 @@ python3 -m venv .venv
 .venv/bin/pip install --upgrade pip pyinstaller
 if [ -f requirements.txt ]; then .venv/bin/pip install -r requirements.txt; fi
 
+# PySide6 is not bundled: the app downloads it when the user picks that engine. PyInstaller cannot
+# see which standard-library modules PySide6 needs, so list them from a throwaway install.
+qt=$(.venv/bin/python -c "import engine; print(engine.PYSIDE_VERSION)")
+.venv/bin/pip install --quiet --target .qt-probe "PySide6_Essentials==$qt"
+hidden=$(PYTHONPATH=.qt-probe .venv/bin/python packaging/qt_stdlib.py)
+
 entry=main.py
 [ -f "$entry" ] || entry=airplane_client.py
-.venv/bin/pyinstaller --noconfirm --onedir --windowed --name airplane-remote "$entry"
+.venv/bin/pyinstaller --noconfirm --onedir --windowed --name airplane-remote \
+  --exclude-module PySide6 --exclude-module shiboken6 $hidden "$entry"
 
-# Start it once: still running after 8 s means it did not crash on launch.
-rc=0; xvfb-run -a timeout 8 dist/airplane-remote/airplane-remote || rc=$?
-[ "$rc" -eq 124 ] || { echo "Built app failed to start (exit $rc)"; exit 1; }
+# Start it with each engine: the controller logs "not paired" once the UI is up and running.
+smoke() {
+  rm -f "$HOME/airplane_remote.log"
+  local rc=0
+  xvfb-run -a timeout "$2" env AIRPLANE_ENGINE="$1" QT_QPA_PLATFORM=offscreen \
+    dist/airplane-remote/airplane-remote || rc=$?
+  if [ "$rc" -ne 124 ] || ! grep -qs "not paired" "$HOME/airplane_remote.log"; then
+    echo "Built app failed to start with engine $1 (exit $rc)"; exit 1
+  fi
+}
+smoke tk 8
+smoke qt 60     # downloads PySide6 from PyPI, then loads it from outside the bundle
 
 mkdir -p out tools
 curl -fsSL "https://github.com/goreleaser/nfpm/releases/download/v$NFPM/nfpm_${NFPM}_Linux_x86_64.tar.gz" |
