@@ -17,6 +17,11 @@ qt=$(.venv/bin/python -c "import engine; print(engine.PYSIDE_VERSION)")
 .venv/bin/pip install --quiet --target .qt-probe "PySide6_Essentials==$qt"
 hidden=$(PYTHONPATH=.qt-probe .venv/bin/python packaging/qt_stdlib.py)
 
+# shiboken's signature bootstrap imports these at runtime; the probe does not catch them
+for m in __future__ typing inspect enum dis opcode ast tokenize keyword linecache traceback textwrap importlib.metadata zipfile; do
+  hidden="$hidden --hidden-import $m"
+done
+
 entry=main.py
 [ -f "$entry" ] || entry=airplane_client.py
 .venv/bin/pyinstaller --noconfirm --onedir --windowed --name airplane-remote \
