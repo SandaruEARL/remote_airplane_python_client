@@ -26,10 +26,16 @@ jobs:
           $icon = @()
           if (Test-Path airplane-remote.ico) { $icon = "--icon", "airplane-remote.ico" }
 
-          # Bundle the Visual C++ runtime so users do not need to install the
-          # redistributable. PySide6 (downloaded at runtime) depends on these DLLs.
+          # PySide6/Shiboken wheels are abi3: shiboken6.abi3.dll links to python3.dll,
+          # which PyInstaller does not bundle (it only ships python312.dll). Without it
+          # the runtime-downloaded PySide6 fails with "DLL load failed while importing
+          # Shiboken". Bundle it, together with the Visual C++ runtime.
+          $base = python -c "import sys; print(sys.base_prefix)"
+          $py3 = Join-Path $base "python3.dll"
+          if (-not (Test-Path $py3)) { Write-Error "python3.dll not found at $py3"; exit 1 }
+          $vc = @("--add-binary", "$py3;.")
+
           $sys = "$env:SystemRoot\System32"
-          $vc = @()
           foreach ($d in "msvcp140.dll","msvcp140_1.dll","msvcp140_2.dll","vcruntime140.dll","vcruntime140_1.dll","concrt140.dll") {
             if (Test-Path "$sys\$d") { $vc += "--add-binary", "$sys\$d;." }
             else { Write-Warning "$d not found in System32" }
