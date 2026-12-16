@@ -1,0 +1,22 @@
+name: airplane-remote
+arch: amd64
+platform: linux
+version: ${VERSION}
+maintainer: Airplane Remote <noreply@example.com>
+description: Desktop client for Airplane Remote.
+contents:
+  - src: dist/airplane-remote/
+    dst: /opt/airplane-remote
+    type: tree
+  - src: /opt/airplane-remote/airplane-remote
+    dst: /usr/bin/airplane-remote
+    type: symlink
+  - src: packaging/airplane-remote.desktop
+    dst: /usr/share/applications/airplane-remote.desktop
+  - src: airplane-remote.svg
+    dst: /usr/share/icons/hicolor/scalable/apps/airplane-remote.svg
+overrides:
+  deb:
+    depends: [libgl1, libegl1, libfontconfig1, libdbus-1-3, libxkbcommon0, libxcb-cursor0, iproute2]
+  rpm:
+    depends: [libglvnd-glx, libglvnd-egl, fontconfig, dbus-libs, libxkbcommon, xcb-util-cursor, iproute]
