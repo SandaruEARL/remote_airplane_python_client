@@ -103,9 +103,10 @@ On first start the client asks which interface to use (tkinter or PySide6) and t
 
 ## Interface
 
-![Connection page](docs/screenshots/client_desktop.png)
-
-![SECOND_IMAGE_TITLE](docs/screenshots/SECOND_IMAGE_FILENAME.png)
+<p align="center">
+  <img src="docs/screenshots/client_desktop_front.PNG" alt="Airplane Remote desktop client, main screen" width="48%"></img>
+  <img src="docs/screenshots/client_desktop.PNG" alt="Airplane Remote desktop client, Connection page" width="48%"></img>
+</p>
 
 ## Author
 
